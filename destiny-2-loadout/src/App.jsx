@@ -7,35 +7,43 @@ const STAT_NAMES = ['Mobility', 'Resilience', 'Recovery', 'Discipline', 'Intelle
 
 const ELEMENT_COLORS = {
   Kinetic: 'text-slate-300', Solar: 'text-orange-400',
-  Arc: 'text-cyan-400',      Void: 'text-purple-400',
-  Stasis: 'text-blue-300',   Strand: 'text-emerald-400',
+  Arc: 'text-cyan-400', Void: 'text-purple-400',
+  Stasis: 'text-blue-300', Strand: 'text-emerald-400',
 }
 const ELEMENT_BG = {
-  Kinetic: 'bg-slate-700',   Solar: 'bg-orange-900/60',
-  Arc: 'bg-cyan-900/60',     Void: 'bg-purple-900/60',
-  Stasis: 'bg-blue-900/60',  Strand: 'bg-emerald-900/60',
+  Kinetic: 'bg-slate-700', Solar: 'bg-orange-900/60',
+  Arc: 'bg-cyan-900/60', Void: 'bg-purple-900/60',
+  Stasis: 'bg-blue-900/60', Strand: 'bg-emerald-900/60',
 }
 
 const EMPTY_LOADOUT = { name: '', kinetic: null, energy: null, heavy: null, helmet: null, gauntlets: null, chest: null, legs: null }
-const EMPTY_STATS   = { Mobility: 2, Resilience: 2, Recovery: 2, Discipline: 2, Intellect: 2, Strength: 2 }
+const EMPTY_STATS = { Mobility: 2, Resilience: 2, Recovery: 2, Discipline: 2, Intellect: 2, Strength: 2 }
 
 function tierLabel(val) {
   if (val >= 10) return 'T10'
-  if (val >= 7)  return 'T7+'
-  if (val >= 4)  return 'T4+'
+  if (val >= 7) return 'T7+'
+  if (val >= 4) return 'T4+'
   return 'T' + val
+}
+function parseStats(statString) {
+  if (!statString) return {}
+  return statString.split(',').reduce((acc, part) => {
+    const [name, val] = part.split('+')
+    if (name && val) acc[name.trim()] = Number(val.trim())
+    return acc
+  }, {})
 }
 
 export default function App() {
-  const [weapons, setWeapons]         = useState([])   // ← fixed: was DEMO_WEAPONS
-  const [armor, setArmor]             = useState([])   // ← fixed: was DEMO_ARMOR
-  const [activity, setActivity]       = useState('PvE')
-  const [loadouts, setLoadouts]       = useState([{ ...EMPTY_LOADOUT, name: 'Loadout 1' }])
-  const [activeSlot, setActiveSlot]   = useState(0)
-  const [stats, setStats]             = useState({ 0: { ...EMPTY_STATS } })
+  const [weapons, setWeapons] = useState([])   // ← fixed: was DEMO_WEAPONS
+  const [armor, setArmor] = useState([])   // ← fixed: was DEMO_ARMOR
+  const [activity, setActivity] = useState('PvE')
+  const [loadouts, setLoadouts] = useState([{ ...EMPTY_LOADOUT, name: 'Loadout 1' }])
+  const [activeSlot, setActiveSlot] = useState(0)
+  const [stats, setStats] = useState({ 0: { ...EMPTY_STATS } })
   const [compareMode, setCompareMode] = useState(false)
-  const [loading, setLoading]         = useState(true)
-  const [error, setError]             = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
 
   useEffect(() => {
     fetch(SHEET_URL, { redirect: 'follow' })
@@ -44,7 +52,7 @@ export default function App() {
         console.log("Sheet response:", data)
         if (!data.success) throw new Error(data.error || "Sheet returned success: false")
         if (data.weapons) setWeapons(data.weapons)
-        if (data.armor)   setArmor(data.armor)
+        if (data.armor) setArmor(data.armor)
         setLoading(false)
       })
       .catch(err => {
@@ -77,6 +85,21 @@ export default function App() {
     setActiveSlot(idx)
   }
 
+
+  function deleteLoadout() {
+    if (loadouts.length <= 1) return
+    const newLoadouts = loadouts
+      .filter((_, i) => i !== activeSlot)
+      .map((l, i) => ({ ...l, name: `Loadout ${i + 1}` }))  // ← renumber
+    const newStats = {}
+    newLoadouts.forEach((_, i) => {
+      const oldIdx = i < activeSlot ? i : i + 1
+      newStats[i] = stats[oldIdx] || { ...EMPTY_STATS }
+    })
+    setLoadouts(newLoadouts)
+    setStats(newStats)
+    setActiveSlot(Math.min(activeSlot, newLoadouts.length - 1))
+  }
   function setStat(stat, val) {
     setStats(prev => ({ ...prev, [activeSlot]: { ...prev[activeSlot], [stat]: Number(val) } }))
   }
@@ -172,6 +195,17 @@ export default function App() {
                 {l.name}
               </button>
             ))}
+
+            {loadouts.length > 1 && (
+              <button
+                onClick={deleteLoadout}
+                className="px-3 py-2 rounded-lg text-sm font-bold border border-zinc-800 text-zinc-600 hover:border-red-700 hover:text-red-500 hover:bg-red-950/30 transition-all"
+                title={`Delete ${loadouts[activeSlot].name}`}
+              >
+                ✕
+              </button>
+            )}
+
             {loadouts.length < 3 && (
               <button onClick={addLoadout}
                 className="px-4 py-2 rounded-lg text-sm font-bold border border-dashed border-zinc-700 text-zinc-600 hover:border-yellow-600 hover:text-yellow-500 transition-all">
@@ -273,18 +307,52 @@ export default function App() {
                       </span>
                     </div>
                   ))}
-                  <div className="border-t border-zinc-800 pt-2 mt-1">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs text-zinc-600 uppercase">Stat Total</span>
-                      <span className={`text-sm font-black ${totalTier(idx) >= 40 ? 'text-yellow-400' : 'text-zinc-300'}`}>
-                        T{totalTier(idx)}
+
+                  {/* ARMOR STAT TOTALS */}
+                  <div className="border-t border-zinc-800 pt-2 mt-1 flex flex-col gap-1.5">
+                    <p className="text-xs text-zinc-600 uppercase tracking-wider font-semibold mb-1">Armor Stats</p>
+                    {STAT_NAMES.map(stat => {
+                      const total = ['helmet', 'gauntlets', 'chest', 'legs'].reduce((sum, slot) => {
+                        const parsed = parseStats(l[slot]?.stats)
+                        return sum + (parsed[stat] || 0)
+                      }, 0)
+                      return (
+                        <div key={stat} className="flex justify-between items-center">
+                          <span className="text-xs text-zinc-500">{stat}</span>
+                          <div className="flex items-center gap-2">
+                            <div className="w-20 h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all ${total >= 70 ? 'bg-yellow-400' : total >= 40 ? 'bg-emerald-500' : 'bg-zinc-600'}`}
+                                style={{ width: `${Math.min((total / 100) * 100, 100)}%` }}
+                              />
+                            </div>
+                            <span className={`text-xs font-bold w-6 text-right ${total >= 70 ? 'text-yellow-400' : total >= 40 ? 'text-emerald-400' : 'text-zinc-500'}`}>
+                              {total}
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    })}
+                    <div className="flex justify-between items-center border-t border-zinc-800 pt-1.5 mt-0.5">
+                      <span className="text-xs text-zinc-600 uppercase">Total</span>
+                      <span className={`text-sm font-black ${['helmet', 'gauntlets', 'chest', 'legs'].reduce((s, slot) => {
+                        const parsed = parseStats(l[slot]?.stats)
+                        return s + STAT_NAMES.reduce((ss, stat) => ss + (parsed[stat] || 0), 0)
+                      }, 0) >= 200
+                          ? 'text-yellow-400' : 'text-zinc-300'}`}>
+                        {['helmet', 'gauntlets', 'chest', 'legs'].reduce((s, slot) => {
+                          const parsed = parseStats(l[slot]?.stats)
+                          return s + STAT_NAMES.reduce((ss, stat) => ss + (parsed[stat] || 0), 0)
+                        }, 0)}
                       </span>
                     </div>
                   </div>
+
                 </div>
               ))}
             </div>
           )}
+
         </section>
 
         {/* SUMMARY */}
@@ -292,10 +360,10 @@ export default function App() {
           <p className="text-xs text-zinc-600 uppercase tracking-[0.2em] font-semibold mb-3">Current Loadout Summary</p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {[
-              { label: 'Kinetic',  val: lo.kinetic?.name,  sub: lo.kinetic?.archetype },
-              { label: 'Energy',   val: lo.energy?.name,   sub: lo.energy?.archetype },
-              { label: 'Heavy',    val: lo.heavy?.name,    sub: lo.heavy?.archetype },
-              { label: 'Activity', val: activity,          sub: `${filteredWeapons('Kinetic').length + filteredWeapons('Energy').length + filteredWeapons('Heavy').length} weapons available` },
+              { label: 'Kinetic', val: lo.kinetic?.name, sub: lo.kinetic?.archetype },
+              { label: 'Energy', val: lo.energy?.name, sub: lo.energy?.archetype },
+              { label: 'Heavy', val: lo.heavy?.name, sub: lo.heavy?.archetype },
+              { label: 'Activity', val: activity, sub: `${filteredWeapons('Kinetic').length + filteredWeapons('Energy').length + filteredWeapons('Heavy').length} weapons available` },
             ].map(item => (
               <div key={item.label} className="bg-zinc-800/50 rounded-xl px-4 py-3 border border-zinc-700/50">
                 <p className="text-xs text-zinc-600 uppercase tracking-wider font-semibold">{item.label}</p>
